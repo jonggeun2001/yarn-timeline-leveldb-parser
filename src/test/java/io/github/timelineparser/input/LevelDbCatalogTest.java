@@ -62,6 +62,16 @@ class LevelDbCatalogTest {
         assertThrows(IOException.class, () -> LevelDbCatalog.validate(null));
     }
 
+    @Test void emptyRollingDirectoriesAloneAreNotACompleteDatabase() throws Exception {
+        Files.createDirectory(temp.resolve("entity-ldb.2026-12-19"));
+        Files.createDirectory(temp.resolve("entity-ldb.2026-12-19-10"));
+        Files.createDirectory(temp.resolve("entity-ldb.2026-12-19-11-30"));
+        List<String> failures = new ArrayList<>();
+        IOException error = assertThrows(IOException.class, () -> new LevelDbCatalog().discover(temp, failures::add));
+        assertTrue(error.getMessage().contains("No complete entity LevelDB"));
+        assertTrue(failures.isEmpty());
+    }
+
     @Test void unreadableSubtreeDoesNotHideHealthySiblingDatabase() throws Exception {
         Path root = Files.createDirectory(temp.resolve("input"));
         Path unreadable = Files.createDirectory(root.resolve("unreadable"));

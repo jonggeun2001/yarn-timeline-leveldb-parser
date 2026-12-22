@@ -35,7 +35,8 @@ class ErrorRecoveryTest {
 
     @Test void brokenDatabaseDoesNotPreventScanningHealthyDatabaseOrReplacePreviousOutput() throws Exception {
         Path input = Files.createDirectory(temp.resolve("input"));
-        Files.createDirectories(input.resolve("a-broken/entity-ldb.invalid"));
+        Path broken = Files.createDirectories(input.resolve("a-broken/entity-ldb.2023-11-14-23"));
+        Files.createFile(broken.resolve("000001.ldb"));
         RollingStoreFixture.write(input.resolve("z-healthy"), dag(), completed());
         Path output = Files.createDirectory(temp.resolve("output"));
         byte[] previous = "previous result".getBytes(StandardCharsets.UTF_8);
@@ -44,6 +45,7 @@ class ErrorRecoveryTest {
         int code = run(log, input, output);
         assertEquals(1, code);
         assertTrue(log.toString().contains("a-broken"), log::toString);
+        assertTrue(log.toString().contains("Missing or invalid LevelDB CURRENT"), log::toString);
         assertTrue(log.toString().contains("Scanning database") && log.toString().contains("z-healthy"), log::toString);
         assertTrue(log.toString().contains("preserv"), log::toString);
         assertArrayEquals(previous, Files.readAllBytes(output.resolve("result.parquet")));

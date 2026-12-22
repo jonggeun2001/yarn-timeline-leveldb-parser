@@ -1,14 +1,18 @@
 package io.github.timelineparser.input;
+import io.github.timelineparser.diagnostics.Diagnostics;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 public final class LevelDbCatalog {
     private static final Logger LOG = LoggerFactory.getLogger(LevelDbCatalog.class);
+    private static final Pattern ROLLING_DIRECTORY =
+            Pattern.compile("entity-ldb\\.\\d{4}-\\d{2}-\\d{2}(?:-\\d{2}){0,2}");
 
     public List<Path> discover(Path input) throws IOException {
         return discover(input, null, false);
@@ -39,7 +43,12 @@ public final class LevelDbCatalog {
                     return FileVisitResult.SKIP_SUBTREE;
                 }
                 try {
-                    if (name.startsWith("entity-ldb") || Files.exists(dir.resolve("CURRENT"), LinkOption.NOFOLLOW_LINKS)) {
+                    boolean hasCurrent = Files.exists(dir.resolve("CURRENT"), LinkOption.NOFOLLOW_LINKS);
+                    if (!hasCurrent && ROLLING_DIRECTORY.matcher(name).matches() && isEmptyDirectory(dir)) {
+                        LOG.warn("Skipping empty rolling directory: {}", Diagnostics.singleLine(dir.toString()));
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    if (name.startsWith("entity-ldb") || hasCurrent) {
                         validate(dir);
                         databases.add(dir);
                         return FileVisitResult.SKIP_SUBTREE;
@@ -70,6 +79,14 @@ public final class LevelDbCatalog {
         if (databases.isEmpty()) throw new IOException("No complete entity LevelDB directories found in " + input);
         databases.sort(Comparator.comparing(Path::toString));
         return Collections.unmodifiableList(databases);
+    }
+
+    private static boolean isEmptyDirectory(Path dir) throws IOException {
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(dir)) {
+            return !entries.iterator().hasNext();
+        } catch (DirectoryIteratorException exception) {
+            throw exception.getCause();
+        }
     }
 
     private static IOException asIOException(Path path, Exception exception) {
