@@ -53,6 +53,34 @@ class ParseCommandTest {
         assertTrue(rows(output).isEmpty());
     }
 
+    @Test void readsBothSidesOfThreeHourGapWithOrWithoutEmptyRollingDirectories() throws Exception {
+        long start = 1700000000000L; // 2023-11-14 22:13 UTC
+        long resumed = start + java.util.concurrent.TimeUnit.HOURS.toMillis(4);
+        TimelineEntity before = RollingStoreFixture.entity("TEZ_DAG_ID", DAG, start);
+        TimelineEntity after = RollingStoreFixture.entity("TEZ_DAG_ID", "dag_1700000000000_0001_2", resumed);
+        TimelineEntity app = RollingStoreFixture.entity("YARN_APPLICATION", APP, resumed);
+        app.addEvent(event("YARN_APPLICATION_FINISHED", resumed + 1000));
+        Path input = RollingStoreFixture.write(temp.resolve("input"), before, after, app);
+        Path output = temp.resolve("output");
+
+        assertTrue(Files.isDirectory(input.resolve("entity-ldb.2023-11-14-22")));
+        assertTrue(Files.isDirectory(input.resolve("entity-ldb.2023-11-15-02")));
+        assertEquals(0, run("--input", input.toString(), "--output", output.toString()));
+        List<String> expected = rows(output);
+        assertEquals(2, expected.size());
+        assertTrue(expected.get(0).contains(DAG));
+        assertTrue(expected.get(1).contains(after.getEntityId()));
+
+        Files.createDirectory(input.resolve("entity-ldb.2023-11-14-23"));
+        Files.createDirectory(input.resolve("entity-ldb.2023-11-15-00"));
+        Files.createDirectory(input.resolve("entity-ldb.2023-11-15-01"));
+        Files.delete(output.resolve("result.parquet"));
+        StringWriter log = new StringWriter();
+        assertEquals(0, run(log, "--input", input.toString(), "--output", output.toString()), log::toString);
+        assertTrue(log.toString().contains("Skipping empty rolling directory"), log::toString);
+        assertEquals(expected, rows(output));
+    }
+
     @Test void unknownCompletionRequiresEvidenceAndFailurePreservesExistingOutput() throws Exception {
         Path input = fixture(false);
         Path output = Files.createDirectory(temp.resolve("output"));
